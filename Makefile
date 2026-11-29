@@ -14,6 +14,7 @@ sweeps:
 	$(PYTHON) sweeps/run_all_sweeps.py
 
 plots:
+	MPLCONFIGDIR=/tmp/matplotlib_cache $(PYTHON) sweeps/draw_schematics.py
 	MPLCONFIGDIR=/tmp/matplotlib_cache $(PYTHON) sweeps/generate_plots.py
 
 clean:

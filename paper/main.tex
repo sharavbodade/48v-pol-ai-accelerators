@@ -47,7 +47,14 @@ Despite extensive work on individual prototypes, two key gaps motivate this stud
 This paper addresses that gap by building a unified, datasheet-parameterized Python + \texttt{ngspice} simulation suite comparing Architectures~A--D across efficiency (static and AI-swing), 7-component loss breakdown, package-level board area, 0$\to$70\% load-transient droop, and junction temperature, with a dedicated $L_c$/$f_{sw}$ Pareto analysis for Architecture~D.
 
 \section{48\,V-to-PoL Power Delivery Architectures}
-All four architectures are designed to a common AI accelerator specification: $V_{\text{in}} = 48\,\text{V}$ nominal (swept 42--54\,V per OCP ORv3), $V_{\text{out}} = 1.0\,\text{V}$, $I_{\text{rated}} = 800\,\text{A}$ ($P_{\text{rated}} = 800\,\text{W}$), ambient temperature $T_{\text{amb}} = 45\,^\circ\text{C}$, maximum junction temperature $T_{j,\max} = 125\,^\circ\text{C}$, and a worst-case $\pm 5\%$ ($\pm 50\,\text{mV}$) transient window under a 0$\to$70\% (560\,A) load step at 1000\,A/$\mu$s. Key component selections from public datasheets are summarized in Table~\ref{tab:arch_specs}.
+All four architectures are designed to a common AI accelerator specification: $V_{\text{in}} = 48\,\text{V}$ nominal (swept 42--54\,V per OCP ORv3), $V_{\text{out}} = 1.0\,\text{V}$, $I_{\text{rated}} = 800\,\text{A}$ ($P_{\text{rated}} = 800\,\text{W}$), ambient temperature $T_{\text{amb}} = 45\,^\circ\text{C}$, maximum junction temperature $T_{j,\max} = 125\,^\circ\text{C}$, and a worst-case $\pm 5\%$ ($\pm 50\,\text{mV}$) transient window under a 0$\to$70\% (560\,A) load step at 1000\,A/$\mu$s. Circuit topologies are illustrated in Fig.~\ref{fig:schematics}, and key component selections from public datasheets are summarized in Table~\ref{tab:arch_specs}.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.98\textwidth]{fig0_circuit_schematics.pdf}
+\caption{Circuit schematics of the four compared 48\,V$\to$1.0\,V, 800\,A power delivery architectures: (a) Two-stage GaN IBC + 16-phase buck, (b) Direct 48\,V$\to$1\,V 16-phase GaN buck, (c) Hybrid 4:1 soft-charging Dickson SC + 16-phase buck, and (d) Hybrid 4:1 SC + 16-phase coupled-inductor TLVR with secondary compensation loop $L_c$.}
+\label{fig:schematics}
+\end{figure*}
 
 \begin{table}[!t]
 \centering
