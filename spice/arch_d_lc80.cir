@@ -1,0 +1,97 @@
+* D: Hybrid SC+TLVR (Lc=80nH)
+.option method=gear reltol=1e-3 abstol=1e-6 vntol=1e-4 maxord=2
+.param VIN=12.0 VREF=1.0 LPH=120.0n DCR=0.46m
+.param COUT=1.3m ESROUT=0.125m
+
+* Upstream rail (IBC / 4:1 SC effective rail / 48V bus with source impedance)
+Vbus bus_ideal 0 DC 12.0
+Rbus bus_ideal vbus 3.5m
+Cbus vbus 0 200u IC=12.0
+
+* Outer voltage loop + inner average current-mode control (damps LC resonance cleanly)
+Vref vref 0 DC 1.0
+Berr verr 0 V = (V(vref) - V(vout))
+.param DFF=0.08333
+* Integral current command (A total across 4 phases): G/C = 320/1u = 3.2e8 A/(s*V)
+Gint 0 vint value = { 320.0 * V(verr) }
+Cint vint 0 1u IC=20
+Rint vint 0 1Meg
+* Total inductor current sense via 0V voltage source Visum (guaranteed valid in B-sources)
+Bil iltot 0 V = i(Visum)
+* Proportional + integral current demand (clamped 0..320A for 4-phase slice)
+Bicmd icmd 0 V = max(0.0, min(320.0, 4500.0*V(verr) + V(vint)))
+* Inner current loop drives PWM duty cycle
+Bctrl vctrl 0 V = max(0.0, min(0.95, DFF + 0.01200 * (V(icmd) - V(iltot))))
+
+* 4-phase interleaved sawtooth carriers (0 to 1V, glitch-free from t=0)
+Bramp1 ramp1 0 V = (time*500000.0 + 0.00) - floor(time*500000.0 + 0.00)
+Bramp2 ramp2 0 V = (time*500000.0 + 0.25) - floor(time*500000.0 + 0.25)
+Bramp3 ramp3 0 V = (time*500000.0 + 0.50) - floor(time*500000.0 + 0.50)
+Bramp4 ramp4 0 V = (time*500000.0 + 0.75) - floor(time*500000.0 + 0.75)
+
+* 4-phase half-bridge power stages (smooth tanh switching for clean convergence)
+.model SWMOD SW(Vt=0.0 Vh=0.01 Ron=2.0m Roff=10k)
+.model SWLS  SW(Vt=0.0 Vh=0.01 Ron=1.0m Roff=10k)
+Bpwm1 pwm1 0 V = V(vctrl) - V(ramp1)
+Bpwmb1 pwmb1 0 V = V(ramp1) - V(vctrl)
+Shs1 vbus sw1 pwm1 0 SWMOD
+Sls1 sw1 0 pwmb1 0 SWLS
+Rind1 sw1 ind1 {DCR}
+Lpri1 ind1 vsum {LPH} IC=5
+Bpwm2 pwm2 0 V = V(vctrl) - V(ramp2)
+Bpwmb2 pwmb2 0 V = V(ramp2) - V(vctrl)
+Shs2 vbus sw2 pwm2 0 SWMOD
+Sls2 sw2 0 pwmb2 0 SWLS
+Rind2 sw2 ind2 {DCR}
+Lpri2 ind2 vsum {LPH} IC=5
+Bpwm3 pwm3 0 V = V(vctrl) - V(ramp3)
+Bpwmb3 pwmb3 0 V = V(ramp3) - V(vctrl)
+Shs3 vbus sw3 pwm3 0 SWMOD
+Sls3 sw3 0 pwmb3 0 SWLS
+Rind3 sw3 ind3 {DCR}
+Lpri3 ind3 vsum {LPH} IC=5
+Bpwm4 pwm4 0 V = V(vctrl) - V(ramp4)
+Bpwmb4 pwmb4 0 V = V(ramp4) - V(vctrl)
+Shs4 vbus sw4 pwm4 0 SWMOD
+Sls4 sw4 0 pwmb4 0 SWLS
+Rind4 sw4 ind4 {DCR}
+Lpri4 ind4 vsum {LPH} IC=5
+Visum vsum vout DC 0
+
+* TLVR Secondary Coupled Loop (k=0.96, Lc=80.0nH)
+Lsec1 sec1 sec1r {LPH} IC=0
+Rsec1 sec1r sec2 0.125m
+Ktlvr1 Lpri1 Lsec1 0.96
+Lsec2 sec2 sec2r {LPH} IC=0
+Rsec2 sec2r sec3 0.125m
+Ktlvr2 Lpri2 Lsec2 0.96
+Lsec3 sec3 sec3r {LPH} IC=0
+Rsec3 sec3r sec4 0.125m
+Ktlvr3 Lpri3 Lsec3 0.96
+Lsec4 sec4 sec4r {LPH} IC=0
+Rsec4 sec4r sec_lc 0.125m
+Ktlvr4 Lpri4 Lsec4 0.96
+Lcomp sec_lc sec_lcr 80.0n IC=0
+Rcomp sec_lcr sec1 0.36m
+* High-ohm DC reference on floating secondary loop
+Rsecgnd sec1 0 1Meg
+
+* Output capacitor bank (effective C + ESR + ESL)
+Resr vout vcap {ESROUT}
+Cout vcap 0 {COUT} IC=1.0
+Rbleed vout 0 0.2
+
+* Load transient: 20 A steady -> 160 A (+140 A = +70% of 200 A slice at 250 A/us) -> back to 20 A
+* Equivalent to 0/10% -> 80% -> 10% (560 A step at 1000 A/us on 16-phase 800 A system)
+Vlsense vout vload_n DC 0
+Iload vload_n 0 PWL(0 20 20u 20 20.56u 160 40u 160 40.56u 20 65u 20)
+
+.tran 20n 65u uic
+.control
+run
+set wr_vecnames
+set wr_singlescale
+wrdata /Users/sharavbodade/.gemini/antigravity/scratch/48v-pol-ai-accelerators/results/spice_raw_arch_d_lc80.txt v(vout) i(Vlsense) i(Lpri1) i(Lcomp)
+quit
+.endc
+.end

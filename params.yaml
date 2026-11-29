@@ -1,0 +1,279 @@
+# =============================================================================
+# Reproducible Parameter File for 48V-to-PoL AI Accelerator Power Delivery Study
+# =============================================================================
+# Every parameter is tagged with its public datasheet source OR explicitly
+# flagged as `status: ASSUMED` with engineering justification.
+# No confidential or non-public vendor information is used.
+
+system:
+  vin_nom_v: 48.0              # Nominal OCP ORv3 48V rack busbar voltage
+  vin_min_v: 42.0              # Sensitivity lower bound (below ORv3 46V min)
+  vin_max_v: 54.0              # Sensitivity upper bound (ORv3 rectifier/float max)
+  vin_ripple_pp_v: 0.5         # Nominal 48V busbar pk-pk ripple (status: ASSUMED, 1% of 48V)
+  vout_v: 1.0                  # Nominal AI accelerator core rail (~0.8-1.0 V class)
+  iout_rated_a: 800.0          # Rated load current (500-1000 A class -> 800 W)
+  load_step_start_frac: 0.0    # 0% -> 70% load transient step
+  load_step_end_frac: 0.70     # 560 A load step
+  load_step_slew_a_per_us: 1000.0  # 1000 A/us high di/dt step (matches wang2025analysis)
+  droop_limit_v: 0.050         # Max allowed +/-5% (50 mV) transient voltage deviation
+  t_ambient_c: 45.0            # Server inlet/board local ambient temperature (status: ASSUMED, typical AI server)
+  t_j_max_c: 125.0             # Max allowable semiconductor junction temperature
+  pcb_area_overhead_factor: 1.65   # Routing, gate drivers, keepout, thermal vias multiplier (status: ASSUMED)
+  ai_swing_high_frac: 0.90     # AI compute burst load fraction (for dynamic cycle-averaged efficiency)
+  ai_swing_low_frac: 0.15      # AI communication/idle phase load fraction
+  ai_swing_duty: 0.50          # 50% compute / 50% comm duty cycle (inspired by josh2026how)
+
+devices:
+  # ---------------------------------------------------------------------------
+  # 100 V GaN Integrated Power Stage (used in Arch A Stage 1 IBC & Arch B Direct Buck)
+  # Source: Texas Instruments LMG3100R017 Public Datasheet (ti.com/product/LMG3100R017)
+  #         and LMG2100R044 Public Datasheet (ti.com/product/LMG2100R044)
+  # ---------------------------------------------------------------------------
+  ti_lmg3100r017:
+    manufacturer: "Texas Instruments"
+    part_number: "LMG3100R017"
+    source: "TI Public Datasheet (ti.com/product/LMG3100R017, 100V 1.7mOhm GaN FET w/ driver)"
+    vds_max_v: 100.0           # Datasheet
+    id_cont_a: 126.0           # Datasheet
+    rds_on_25c_ohm: 0.0017     # Datasheet typ 1.7 mOhm
+    rds_temp_coeff: 1.35       # Ratio at ~100C vs 25C (status: ASSUMED, typical GaN thermal factor)
+    qg_c: 18.0e-9              # Scaled from LMG2100R044 (7.2nC @ 4.4mOhm -> ~18nC @ 1.7mOhm) (status: ASSUMED)
+    vdrv_v: 5.0                # Datasheet GaN gate drive voltage
+    coss_tr_f: 1.4e-9          # Scaled from LMG2100R044 (548pF @ 4.4mOhm -> ~1.4nF @ 1.7mOhm) (status: ASSUMED)
+    t_rise_s: 3.5e-9           # GaN fast switching rise time (status: ASSUMED)
+    t_fall_s: 3.5e-9           # GaN fast switching fall time (status: ASSUMED)
+    t_dead_s: 12.0e-9          # Dead time (status: ASSUMED)
+    v_sd_rev_v: 2.2            # GaN reverse conduction drop during dead-time (status: ASSUMED, typical eGaN)
+    pkg_l_mm: 6.5              # Datasheet: 6.5 x 4.0 x 0.89 mm exposed-top QFN
+    pkg_w_mm: 4.0              # Datasheet
+    pkg_h_mm: 0.89             # Datasheet
+    rtheta_jc_top_c_per_w: 1.2 # Dual-side cooled exposed top GaN QFN (status: ASSUMED)
+    rtheta_ja_eff_c_per_w: 9.5 # Effective Rtheta_JA with top heatsink + forced airflow/coldplate (status: ASSUMED)
+
+  # ---------------------------------------------------------------------------
+  # 40V/60V Low-Voltage SC Front-End Switch (used in Arch C & D 4:1 SC stage)
+  # Scaled from TI LMG2100R044 / 40V GaN/NexFET class for 12-24V blocking stress
+  # ---------------------------------------------------------------------------
+  sc_frontend_fet:
+    manufacturer: "Generic 40V GaN/NexFET Class (ref: TI LMG2100R044 / CSD18540Q5B)"
+    part_number: "40V-class 1.2mOhm FET"
+    source: "status: ASSUMED (representative 40V eGaN/NexFET for 12V-24V SC cell blocking)"
+    vds_max_v: 40.0
+    rds_on_25c_ohm: 0.0012     # 1.2 mOhm at 25C (status: ASSUMED)
+    rds_temp_coeff: 1.25       # Ratio at ~90C (status: ASSUMED)
+    qg_c: 12.0e-9              # 12 nC at 5V (status: ASSUMED)
+    vdrv_v: 5.0
+    coss_tr_f: 0.9e-9          # 900 pF (status: ASSUMED)
+    t_dead_s: 10.0e-9          # status: ASSUMED
+    v_sd_rev_v: 0.7            # Body diode / reverse conduction drop (status: ASSUMED)
+    pkg_l_mm: 5.0              # 5x6 mm SON footprint (status: ASSUMED)
+    pkg_w_mm: 6.0
+    rtheta_ja_eff_c_per_w: 10.0 # With heatsink/board cooling (status: ASSUMED)
+
+  # ---------------------------------------------------------------------------
+  # 12V-Input 75A Smart Power Stage (used in Arch A Stage 2, Arch C, Arch D)
+  # Source: Texas Instruments CSD95490Q5MC Public Datasheet (ti.com/product/CSD95490Q5MC)
+  # ---------------------------------------------------------------------------
+  ti_csd95490q5mc:
+    manufacturer: "Texas Instruments"
+    part_number: "CSD95490Q5MC"
+    source: "TI Public Datasheet (ti.com/product/CSD95490Q5MC, 75A DualCool Smart Power Stage)"
+    vin_max_v: 16.0            # Datasheet (12V rail class)
+    iout_cont_a: 75.0          # Datasheet: 75 A continuous
+    rds_hs_25c_ohm: 0.0024     # Internal HS FET effective Rds(on) (status: ASSUMED, calibrated to >95% @ 30A)
+    rds_ls_25c_ohm: 0.00075    # Internal LS sync FET effective Rds(on) (status: ASSUMED, calibrated to >95% @ 30A)
+    rds_temp_coeff: 1.28       # Si MOSFET thermal coeff at ~95C (status: ASSUMED)
+    qg_total_c: 28.0e-9        # Combined HS+LS gate charge at 5V (status: ASSUMED)
+    vdrv_v: 5.0                # Datasheet 5V driver supply
+    coss_sw_f: 1.8e-9          # Switch-node effective Coss (status: ASSUMED)
+    t_rise_s: 5.0e-9           # Effective V-I overlap rise time (status: ASSUMED)
+    t_fall_s: 5.0e-9           # Effective V-I overlap fall time (status: ASSUMED)
+    t_dead_s: 15.0e-9          # Adaptive dead time (status: ASSUMED)
+    v_sd_body_v: 0.70          # Sync FET body diode forward drop (status: ASSUMED)
+    qrr_c: 15.0e-9             # Sync FET reverse recovery charge (status: ASSUMED)
+    pkg_l_mm: 5.0              # Datasheet: 5.0 x 6.0 mm DualCool QFN
+    pkg_w_mm: 6.0              # Datasheet
+    rtheta_jc_top_c_per_w: 14.2 # Datasheet: Rtheta_JC(top) = 14.2 C/W
+    rtheta_jc_bot_c_per_w: 1.8  # Datasheet: Rtheta_JC(bot) = 1.8 C/W
+    rtheta_jb_c_per_w: 6.9      # Datasheet: Rtheta_JB = 6.9 C/W
+    rtheta_ja_eff_c_per_w: 10.5 # Effective Rtheta_JA on multi-layer server PCB + airflow (status: ASSUMED)
+
+passives:
+  # ---------------------------------------------------------------------------
+  # Discrete Multiphase VRM Inductor (Arch A Stage 2, Arch C)
+  # Source: Coilcraft SLR1075-121KE Public Datasheet (coilcraft.com/en-us/products/power/shielded-inductors/ferrite-drum/slr/slr1075/)
+  # ---------------------------------------------------------------------------
+  coilcraft_slr1075_121:
+    manufacturer: "Coilcraft"
+    part_number: "SLR1075-121KE"
+    source: "Coilcraft Public Datasheet SLR1075 Series (120 nH, flat-wire ferrite)"
+    inductance_h: 120.0e-9     # Datasheet: 120 nH
+    dcr_25c_ohm: 0.00029       # Datasheet: 0.29 mOhm max
+    dcr_temp_coeff: 1.25       # Copper TCR at ~90C (status: ASSUMED, standard Cu 0.00393/C)
+    rac_factor_500khz: 1.8     # AC-to-DC resistance multiplier for ripple current (status: ASSUMED)
+    isat_100c_a: 78.5          # Datasheet: 78.5 A at 100 C (20% drop)
+    core_loss_coeff_w: 0.08    # Baseline ferrite core loss per phase at 500kHz, 12V->1V (status: ASSUMED)
+    core_alpha: 1.6            # Steinmetz frequency exponent (status: ASSUMED, MnZn ferrite)
+    core_beta: 2.5             # Steinmetz flux exponent (status: ASSUMED, MnZn ferrite)
+    pkg_l_mm: 10.4             # Datasheet: 10.4 x 8.0 x 7.4 mm
+    pkg_w_mm: 8.0              # Datasheet
+    pkg_h_mm: 7.4              # Datasheet
+
+  # ---------------------------------------------------------------------------
+  # Discrete VRM Inductor for Arch B (Direct 48V->1V needs slightly higher L)
+  # Source: Coilcraft SLR1075-151KE Public Datasheet
+  # ---------------------------------------------------------------------------
+  coilcraft_slr1075_151:
+    manufacturer: "Coilcraft"
+    part_number: "SLR1075-151KE"
+    source: "Coilcraft Public Datasheet SLR1075 Series (150 nH, flat-wire ferrite)"
+    inductance_h: 150.0e-9     # Datasheet: 150 nH
+    dcr_25c_ohm: 0.00029       # Datasheet: 0.29 mOhm max
+    dcr_temp_coeff: 1.25       # Copper TCR at ~90C (status: ASSUMED)
+    rac_factor_500khz: 1.8     # status: ASSUMED
+    isat_100c_a: 59.0          # Datasheet: 59.0 A at 100 C
+    core_loss_coeff_w: 0.11    # Baseline core loss scaled for higher volt-seconds (status: ASSUMED)
+    core_alpha: 1.6            # status: ASSUMED
+    core_beta: 2.5             # status: ASSUMED
+    pkg_l_mm: 10.4             # Datasheet
+    pkg_w_mm: 8.0              # Datasheet
+    pkg_h_mm: 7.4              # Datasheet
+
+  # ---------------------------------------------------------------------------
+  # TLVR Dual-Winding Coupled Inductor (Arch D)
+  # Source: Eaton TL1212V2-R120-R Public Datasheet (eaton.com, TL1212V2 Series)
+  # ---------------------------------------------------------------------------
+  eaton_tl1212v2_r120:
+    manufacturer: "Eaton"
+    part_number: "TL1212V2-R120-R"
+    source: "Eaton Public Datasheet TL1212V2 Series (120 nH 1:1 TLVR inductor)"
+    inductance_pri_h: 120.0e-9 # Datasheet: 120 nH primary
+    inductance_sec_h: 120.0e-9 # Datasheet: 120 nH secondary (1:1 turns ratio)
+    coupling_k: 0.96           # Tight magnetic coupling between pri & sec (status: ASSUMED, typical TLVR 0.95-0.98)
+    dcr_pri_20c_ohm: 0.00037   # Datasheet: 0.37 mOhm primary at 20 C
+    dcr_sec_20c_ohm: 0.000125  # Datasheet: 0.125 mOhm secondary at 20 C
+    dcr_temp_coeff: 1.25       # Copper TCR at ~90C (status: ASSUMED)
+    rac_factor_500khz: 1.85    # AC winding loss multiplier (status: ASSUMED)
+    isat_100c_a: 93.0          # Datasheet: 93 A at 100 C (20% drop)
+    core_loss_coeff_w: 0.09    # Baseline core loss per phase (status: ASSUMED)
+    core_alpha: 1.6            # status: ASSUMED
+    core_beta: 2.5             # status: ASSUMED
+    pkg_l_mm: 12.0             # Datasheet: 12.0 x 6.0 x 12.1 mm
+    pkg_w_mm: 6.0              # Datasheet
+    pkg_h_mm: 12.1             # Datasheet
+
+  # ---------------------------------------------------------------------------
+  # TLVR Compensation Inductor Lc (Arch D secondary loop)
+  # Source: Typical high-current shielded air/ferrite inductor (status: ASSUMED)
+  # ---------------------------------------------------------------------------
+  tlvr_lc_inductor:
+    manufacturer: "Coilcraft SLR1075-121KE (representative Lc)"
+    part_number: "SLR1075-121KE"
+    source: "Coilcraft SLR1075-121KE used as nominal 120 nH Lc (swept 40-300 nH)"
+    inductance_nom_h: 120.0e-9 # Nominal Lc per 4-phase TLVR group
+    dcr_25c_ohm: 0.00029       # Datasheet
+    dcr_temp_coeff: 1.25       # status: ASSUMED
+    pkg_l_mm: 10.4             # Datasheet
+    pkg_w_mm: 8.0              # Datasheet
+
+  # ---------------------------------------------------------------------------
+  # Stage-1 48V->12V IBC Inductor (Arch A Stage 1)
+  # ---------------------------------------------------------------------------
+  ibc_inductor:
+    manufacturer: "High-current planar/ferrite 2.2 uH class (ref: TIDA-050089)"
+    part_number: "2.2uH-45A-class"
+    source: "status: ASSUMED (representative 48V->12V 2-phase buck IBC inductor)"
+    inductance_h: 2.2e-6       # status: ASSUMED
+    dcr_25c_ohm: 0.0018        # 1.8 mOhm (status: ASSUMED)
+    dcr_temp_coeff: 1.25       # status: ASSUMED
+    core_loss_w_per_ph: 1.2    # At 300 kHz, 48V->12V (status: ASSUMED)
+    pkg_l_mm: 17.0             # 17x17 mm high-current inductor (status: ASSUMED)
+    pkg_w_mm: 17.0
+
+  # ---------------------------------------------------------------------------
+  # Output Decoupling MLCC (100 uF, 4V, 0805/1206 X5R)
+  # Source: Murata GRM31CR60G107 class (1206: 3.2 x 1.6 mm)
+  # ---------------------------------------------------------------------------
+  mlcc_out_100uf:
+    manufacturer: "Murata"
+    part_number: "GRM31CR60G107 (1206 100uF 4V X5R)"
+    source: "Murata GRM31 1206 package dimensions; ESR/derating status: ASSUMED"
+    c_nom_f: 100.0e-6          # Datasheet nominal
+    c_eff_1v_f: 65.0e-6        # Effective capacitance at 1.0V DC bias (status: ASSUMED, ~35% X5R derating)
+    esr_ohm: 0.0025            # 2.5 mOhm at 500 kHz (status: ASSUMED, typical 1206 MLCC)
+    esl_h: 0.45e-9             # 0.45 nH (status: ASSUMED)
+    pkg_l_mm: 3.2              # Datasheet: 1206 (3.2 x 1.6 mm)
+    pkg_w_mm: 1.6              # Datasheet
+
+  # ---------------------------------------------------------------------------
+  # Flying Capacitor MLCC for 4:1 SC Front-End (22 uF, 25V, 1206 X5R)
+  # Source: Murata GRM31CR61E226KE15 Public Datasheet
+  # ---------------------------------------------------------------------------
+  mlcc_fly_22uf:
+    manufacturer: "Murata"
+    part_number: "GRM31CR61E226KE15"
+    source: "Murata Public Datasheet GRM31CR61E226KE15 (1206, 22uF, 25V, X5R)"
+    c_nom_f: 22.0e-6           # Datasheet: 22 uF
+    c_eff_12v_f: 10.0e-6       # Effective cap at 12V DC bias (status: ASSUMED, ~55% X5R derating)
+    esr_ohm: 0.004             # 4.0 mOhm (status: ASSUMED, Murata 1206 MLCC range 2-10 mOhm)
+    pkg_l_mm: 3.2              # Datasheet: 3.2 x 1.6 mm
+    pkg_w_mm: 1.6              # Datasheet
+
+  # ---------------------------------------------------------------------------
+  # Input / Bus Decoupling MLCC (10 uF, 100V, 1210 X7R)
+  # ---------------------------------------------------------------------------
+  mlcc_in_10uf_100v:
+    manufacturer: "Generic 1210 10uF 100V X7R MLCC"
+    part_number: "1210-10uF-100V"
+    source: "status: ASSUMED (standard 1210 48V bus decoupling MLCC)"
+    c_eff_48v_f: 4.5e-6        # status: ASSUMED
+    esr_ohm: 0.005             # 5 mOhm (status: ASSUMED)
+    pkg_l_mm: 3.2              # 1210 (3.2 x 2.5 mm)
+    pkg_w_mm: 2.5
+
+architectures:
+  arch_a_two_stage:
+    name: "Arch A: Two-Stage (48V->12V IBC + 12V->1V Buck)"
+    short_name: "A: Two-Stage"
+    v_bus_v: 12.0
+    n_phases_ibc: 2
+    fsw_ibc_hz: 300000.0
+    n_phases_pol: 16
+    fsw_pol_hz: 500000.0
+    n_cap_in: 16               # 48V input MLCCs
+    n_cap_bus: 24              # 12V intermediate bus MLCCs
+    n_cap_out: 140             # 140 x 65uF = 9.1 mF eff. (sized for <=50mV droop at 560A step)
+
+  arch_b_direct_buck:
+    name: "Arch B: Direct 48V->1V Multiphase Buck"
+    short_name: "B: Direct Buck"
+    n_phases: 16
+    fsw_hz: 300000.0           # Lower fsw required to avoid extreme 48V switching loss & min ton
+    n_cap_in: 32               # Higher RMS input ripple current requires more 48V MLCCs
+    n_cap_out: 180             # 180 x 65uF = 11.7 mF eff. (larger L=150nH & lower fsw -> more Cout)
+
+  arch_c_hybrid_sc_buck:
+    name: "Arch C: Hybrid 4:1 Dickson-SC + Multiphase Buck"
+    short_name: "C: Hybrid SC-Buck"
+    sc_ratio: 4                # 4:1 soft-charging Dickson SC front-end -> 12V effective rail
+    n_sc_modules: 4            # 4 parallel 4:1 Dickson cells (200A output / 50A input-side equivalent each)
+    fsw_sc_hz: 150000.0        # Low-frequency ZCS/soft-charging SC switching
+    n_cfly_per_cap: 8          # Parallel 22uF MLCCs per flying capacitor (3 flying caps/cell x 4 cells x 8 = 96)
+    n_phases_pol: 16
+    fsw_pol_hz: 500000.0
+    n_cap_in: 16
+    n_cap_out: 140             # Same discrete-inductor output stage as Arch A -> 9.1 mF eff.
+
+  arch_d_hybrid_sc_tlvr:
+    name: "Arch D: Hybrid 4:1 SC + TLVR Output Stage"
+    short_name: "D: Hybrid SC+TLVR"
+    sc_ratio: 4
+    n_sc_modules: 4
+    fsw_sc_hz: 150000.0
+    n_cfly_per_cap: 8
+    n_phases_pol: 16
+    n_tlvr_groups: 4           # 4 TLVR secondary loops of 4 phases each (N_grp = 4)
+    fsw_pol_hz: 500000.0
+    lc_h: 120.0e-9             # Nominal Lc (swept 40-300 nH for Gap 2)
+    n_cap_in: 16
+    n_cap_out: 80              # 80 x 65uF = 5.2 mF eff. (~43% Cout reduction vs discrete, matching TI SLUP413)

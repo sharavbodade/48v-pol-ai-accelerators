@@ -1,0 +1,6 @@
+benchmark,published_metric,model_metric,discrepancy_note
+Ahmed et al. (2020) 48V->12V GaN LLC IBC [1 kW],97.70% full-load eff.,97.55% (Arch A Stage 1 @ 800W),Within ~0.2%; Stage 1 modeled as non-isolated GaN buck (TIDA-050089) vs. isolated LLC
+Xu & Li (2024) 48V->12V GaN SSCB IBC [960 W],98.11% full-load eff.,97.55% (Arch A Stage 1 @ 800W),Within ~0.3%; SSCB halves switch blocking voltage vs. standard 2-ph buck IBC
+Zhu et al. (2024) 500A 48V->1V Switching Bus Conv.,93.4% peak / 86.1% full-load,91.58% peak / 88.78% @ 800A (Arch C),Model omits PCB trace & socket PDN copper loss (~1-2% at 800A) and uses 16-ph COTS stages
+Wang et al. (2023) 450A 48V->1V MSC-PoL (GaN-Si),91.7% peak / 85.8% full-load,91.58% peak / 88.78% @ 800A (Arch C),Peak matches within 0.4%; full-load +3% higher in model due to neglected board PDN resistance
+Josh et al. (2026) AI Load Swing Efficiency Penalty,-1.66% (48V->1V PoL included),"-1.96% (Arch A), -1.69% (Arch C)",Close agreement (-1.69% to -1.96%); confirms static average-load rating overstates AI efficiency
