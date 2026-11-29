@@ -1,0 +1,262 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../results/}}
+
+\begin{document}
+
+\title{Comparison of 48\,V-to-Point-of-Load Power Delivery Architectures for 800\,A AI Server Accelerators: Quantifying the Hybrid Switched-Capacitor and TLVR Efficiency--Area Trade-Off}
+
+\author{\IEEEauthorblockN{Student Author}
+\IEEEauthorblockA{\textit{Department of Electrical Engineering} \\
+\textit{University Name (Placeholder)} \\
+City, Country \\
+email@university.edu}}
+
+\maketitle
+
+\begin{abstract}
+Modern artificial intelligence (AI) server accelerators demand 500--1000\,A at core voltages near 1.0\,V, exposing severe board-level conduction losses and transient voltage-droop bottlenecks under legacy 12\,V distribution. While Open Compute Project (OCP) Open Rack V3 (ORv3) has standardized 48\,V rack distribution, the optimal board-level 48\,V-to-1.0\,V point-of-load (PoL) architecture remains an open multi-objective trade-off across efficiency, board area, thermal margin, and high-$di/dt$ transient response. This paper presents a reproducible, open-tool simulation study (Python analytical models coupled with \texttt{ngspice} switching/transient simulations) comparing four commercial-datasheet-parameterized architectures at 48\,V$\to$1.0\,V, 800\,A: (A) two-stage 48\,V$\to$12\,V GaN intermediate bus converter (IBC) plus 16-phase buck, (B) direct 48\,V$\to$1.0\,V 16-phase GaN buck, (C) hybrid 4:1 soft-charging Dickson switched-capacitor (SC) plus 16-phase buck, and (D) hybrid 4:1 SC plus 16-phase trans-inductor voltage regulator (TLVR). Across steady-state and dynamic AI compute/communication load swings, Architecture~C achieves the highest full-load efficiency (88.78\%, 91.27\% at 50\% load), outperforming Architecture~A by 1.91\% and Architecture~B by 7.12\%. Addressing the steady-state loss versus decoupling-capacitance trade-off in hybrid SC+TLVR stages, sweeping compensation inductance $L_c \in [40, 300]\,\text{nH}$ demonstrates that Architecture~D reduces equivalent transient inductance by $4.5\times$ (from 120\,nH to 26.7\,nH at $L_c = 120\,\text{nH}$), cutting output MLCC count by 43--60\% (saving up to 456\,mm$^2$) while matching \texttt{ngspice}-verified 0$\to$70\% transient droop (28.7\,mV vs.\ 28.1\,mV) at a full-load efficiency cost of only 0.49\% (88.30\%). All code, netlists, parameter tables, and scripts are open and reproducible via a single command.
+\end{abstract}
+
+\begin{IEEEkeywords}
+48\,V point-of-load, AI server power delivery, hybrid switched-capacitor converter, Dickson converter, trans-inductor voltage regulator (TLVR), multiphase buck, GaN power stages.
+\end{IEEEkeywords}
+
+\section{Introduction}
+The rapid scaling of generative AI training and inference clusters has pushed single-package accelerator power envelopes from 300\,W into the 700--1500\,W class at core voltages near 0.8--1.0\,V~\cite{song2026grid,zhu20241500a48vto1v}. Delivering 500--1000\,A from a legacy 12\,V rack bus incurs prohibitive rack- and board-level $I^2R$ distribution losses, motivating hyperscale adoption of 48\,V DC rack architectures such as the Open Compute Project (OCP) Open Rack V3 (ORv3) specification (48\,V nominal busbar, 46--52\,V operational window, up to 54\,V float)~\cite{webb2020zero,song2026grid}.
+
+Converting 48\,V down to 1.0\,V directly at the point of load (PoL), however, imposes an extreme 48:1 step-down ratio alongside 1000\,A/$\mu$s load transients~\cite{krishnakumar2023vertical,wang2025analysis}. Four primary architectural families have emerged in literature and industry:
+\begin{enumerate}
+    \item \textbf{Two-stage IBC + multiphase buck (Arch.~A):} Steps 48\,V to an intermediate 12\,V rail via an isolated LLC resonant converter~\cite{ahmed2016high,cai2020optimal,ahmed2020lowloss} or a non-isolated high-efficiency GaN bus converter~\cite{webb2020zero,xu2024symmetric}, followed by a mature 12\,V$\to$1\,V multiphase synchronous buck.
+    \item \textbf{Direct 48\,V$\to$1\,V multiphase buck (Arch.~B):} Eliminates the intermediate bus entirely, but suffers from extreme duty cycle ($D \approx 2.08\%$), severe 48\,V hard-switching losses, and minimum on-time constraints~\cite{kwak2020comparative}.
+    \item \textbf{Hybrid switched-capacitor (SC) / Dickson-buck (Arch.~C):} Combines a soft-charging fixed-ratio SC front-end with interleaved output inductors to leverage the superior energy density of ceramic capacitors and low-voltage switches~\cite{seo2020dual,ellis2022symmetric,zhu2024switching,elasser2024minilego,wang2023mscpol}.
+    \item \textbf{Hybrid SC with Trans-Inductor Voltage Regulator (TLVR) output stage (Arch.~D):} Replaces discrete output inductors with two-winding coupled trans-inductors whose secondaries are linked in series with a compensation inductor $L_c$, accelerating multi-phase current slew rates to shrink output decoupling banks~\cite{fard2023trans,wang2025analysis}.
+\end{enumerate}
+
+Despite extensive work on individual prototypes, two key gaps motivate this study. First, analytical benchmarking frameworks~\cite{pillonnet2024analytical,zhu2024comparative} compare hybrid SC topologies in isolation without benchmarking against commercial two-stage or TLVR stages, while recent findings show that AI compute/communication load swings reduce effective conversion efficiency by $\sim$1.66\% compared to static average-load ratings~\cite{josh2026how}. Second, as Zhu \emph{et al.}~\cite{zhu2024comparative} established, raising the SC conversion ratio improves efficiency and load step-down slew rate but can degrade load step-up slew rate; conversely, TLVR accelerates current slew rate and cuts output capacitance by $>$40\% at the expense of secondary-loop circulating current and extra magnetic loss~\cite{fard2023trans}. While Wang \emph{et al.}~\cite{wang2025analysis} demonstrated a 24\,V$\to$1.2\,V, 120\,A series-capacitor TLVR, the quantitative trade-off between steady-state circulating/winding loss and output-capacitor board-area savings in a 48\,V$\to$1.0\,V, 800\,A hybrid SC+TLVR stage across $L_c$ and $f_{sw}$ has not been mapped in an open, reproducible framework.
+
+This paper addresses that gap by building a unified, datasheet-parameterized Python + \texttt{ngspice} simulation suite comparing Architectures~A--D across efficiency (static and AI-swing), 7-component loss breakdown, package-level board area, 0$\to$70\% load-transient droop, and junction temperature, with a dedicated $L_c$/$f_{sw}$ Pareto analysis for Architecture~D.
+
+\section{48\,V-to-PoL Power Delivery Architectures}
+All four architectures are designed to a common AI accelerator specification: $V_{\text{in}} = 48\,\text{V}$ nominal (swept 42--54\,V per OCP ORv3), $V_{\text{out}} = 1.0\,\text{V}$, $I_{\text{rated}} = 800\,\text{A}$ ($P_{\text{rated}} = 800\,\text{W}$), ambient temperature $T_{\text{amb}} = 45\,^\circ\text{C}$, maximum junction temperature $T_{j,\max} = 125\,^\circ\text{C}$, and a worst-case $\pm 5\%$ ($\pm 50\,\text{mV}$) transient window under a 0$\to$70\% (560\,A) load step at 1000\,A/$\mu$s. Key component selections from public datasheets are summarized in Table~\ref{tab:arch_specs}.
+
+\begin{table}[!t]
+\centering
+\caption{Baseline Design Parameters of the Four Compared Architectures ($48\,\text{V}\to 1.0\,\text{V}$, $800\,\text{A}$)}
+\label{tab:arch_specs}
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Parameter} & \textbf{Arch. A} & \textbf{Arch. B} & \textbf{Arch. C} & \textbf{Arch. D} \\
+\midrule
+Topology & 2-Stage IBC & Direct Buck & 4:1 SC-Buck & 4:1 SC+TLVR \\
+Front-End Stage & 2-ph GaN Buck & None & 4$\times$ 4:1 Dickson & 4$\times$ 4:1 Dickson \\
+Front-End $f_{sw}$ & 300\,kHz & --- & 150\,kHz (ZCS) & 150\,kHz (ZCS) \\
+PoL Phases ($N$) & 16 (50\,A/ph) & 16 (50\,A/ph) & 16 (50\,A/ph) & 16 (4$\times$4 TLVR) \\
+PoL Switch & CSD95490Q5MC & LMG3100R017 & CSD95490Q5MC & CSD95490Q5MC \\
+PoL $f_{sw}$ & 500\,kHz & 300\,kHz & 500\,kHz & 500\,kHz \\
+Output Inductor & SLR1075-121 & SLR1075-151 & SLR1075-121 & TL1212V2-R120 \\
+$L_{\text{ph}}$ / $L_{\text{eq,tr}}$ & 120 / 120\,nH & 150 / 150\,nH & 120 / 120\,nH & 120 / 26.7\,nH \\
+Output MLCCs & 140 (9.1\,mF) & 180 (11.7\,mF) & 140 (9.1\,mF) & 80 (5.2\,mF) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Architecture A: Two-Stage (48\,V$\to$12\,V IBC + 12\,V$\to$1\,V Buck)}
+Stage~1 is modeled as a 2-phase regulated non-isolated 48\,V$\to$12\,V GaN buck IBC (inspired by TI public reference design TIDA-050089) using 100\,V, 1.7\,m$\Omega$ GaN power stages (TI \texttt{LMG3100R017}) switching at 300\,kHz with 2.2\,$\mu$H inductors. Stage~2 is a 16-phase synchronous buck using 75\,A DualCool NexFET smart power stages (TI \texttt{CSD95490Q5MC}, $5\times 6$\,mm) and 120\,nH flat-wire ferrite inductors (Coilcraft \texttt{SLR1075-121KE}, 0.29\,m$\Omega$ DCR, 78.5\,A $I_{\text{sat}}$ at $100\,^\circ\text{C}$) at 500\,kHz.
+
+\subsection{Architecture B: Direct 48\,V$\to$1.0\,V Multiphase Buck}
+Architecture~B eliminates the intermediate rail and connects 16 interleaved half-bridges built from \texttt{LMG3100R017} GaN FETs directly to the 48\,V bus with 150\,nH inductors (\texttt{SLR1075-151KE}). Switching frequency is constrained to 300\,kHz to keep nominal on-time feasible ($t_{\text{on}} = D/f_{sw} = 69.4\,\text{ns}$) and limit 48\,V hard-switching loss.
+
+\subsection{Architecture C: Hybrid 4:1 Dickson-SC + Multiphase Buck}
+Architecture~C replaces the magnetic IBC with four paralleled 4:1 soft-charging Dickson SC cells (each containing 8 low-voltage 40\,V-class switches and 3 flying capacitor banks of 8$\times$22\,$\mu$F 25\,V 1206 MLCCs, Murata \texttt{GRM31CR61E226KE15}) switching at 150\,kHz. The downstream 16-phase buck stage (identical to Arch.~A Stage~2) provides inductive soft-charging, eliminating $\frac{1}{2}C\Delta V^2 f$ hard-charge redistribution losses~\cite{seo2020dual,ellis2022symmetric}.
+
+\subsection{Architecture D: Hybrid 4:1 SC + TLVR Output Stage}
+Architecture~D pairs the same 4:1 Dickson SC front-end with a 16-phase TLVR output stage partitioned into four 4-phase coupled loops ($N_{\text{grp}} = 4$). Each phase uses an Eaton \texttt{TL1212V2-R120-R} 1:1 dual-winding TLVR inductor ($L_{\text{pri}} = L_{\text{sec}} = 120\,\text{nH}$, $\text{DCR}_{\text{pri}} = 0.37\,\text{m}\Omega$, $\text{DCR}_{\text{sec}} = 0.125\,\text{m}\Omega$, $I_{\text{sat}} = 93\,\text{A}$ at $100\,^\circ\text{C}$, assumed coupling $k = 0.96$). Each 4-phase secondary loop is closed through a compensation inductor $L_c$ (nominal 120\,nH, swept 40--300\,nH).
+
+\section{Analytical Loss, Area, Thermal, and TLVR Models}
+All models enforce exact power conservation, $P_{\text{in}} = P_{\text{out}} + \sum P_{\text{loss}}$ and $\eta = P_{\text{out}}/P_{\text{in}}$, decomposed into seven physical mechanisms.
+
+\subsection{Multiphase Buck Loss Equations}
+For an $N$-phase buck stage converting $V_{\text{drive}}$ to $V_{\text{out}}$ at duty ratio $D = V_{\text{out}}/V_{\text{drive}}$, per-phase DC current $I_{\text{ph}} = I_{\text{out}}/N$, and peak-to-peak inductor ripple $\Delta I_L = (V_{\text{drive}} - V_{\text{out}})D / (L f_{sw})$:
+\begin{align}
+P_{\text{cond}} &= N \left(I_{\text{rms,HS}}^2 R_{\text{on,HS}} + I_{\text{rms,LS}}^2 R_{\text{on,LS}}\right), \\
+P_{\text{sw}} &= N f_{sw}\!\left[\tfrac{1}{2} V_{\text{sw}}(I_{\text{on}} t_r + I_{\text{off}} t_f) + \tfrac{1}{2} C_{\text{oss}} V_{\text{sw}}^2 + Q_{rr} V_{\text{sw}}\right]\!, \\
+P_{\text{gate}} &= N Q_{g,\text{tot}} V_{\text{drv}} f_{sw}, \quad P_{\text{dead}} = 2 N V_{\text{sd}} I_{\text{ph}} t_{\text{dead}} f_{sw}, \\
+P_{\text{ind,Cu}} &= N \left(I_{\text{ph}}^2 R_{\text{DC}} + I_{L,\text{ac,rms}}^2 R_{\text{AC}}(f_{sw})\right),
+\end{align}
+where $V_{\text{sw}} = V_{\text{drive}} + \frac{1}{2}\Delta V_{\text{in,pp}}$ captures input-ripple peak voltage stress, $R_{\text{on}}$ and $R_{\text{DC}}$ include thermal derating, core loss scales via a Steinmetz power law $P_{\text{core}} \propto f_{sw}^{\alpha} (\Delta B)^{\beta}$, and capacitor ESR losses sum input, bus/flying, and interleaved output MLCC dissipation.
+
+\subsection{Soft-Charging 4:1 Dickson SC Front-End}
+Under inductive soft-charging in the fast-switching limit (FSL), flying-capacitor hard-charging loss vanishes and front-end losses reduce to switch conduction across the 4 upper and 4 lower switches per cell, flying-capacitor ESR, and low-frequency $C_{\text{oss}}$/gate/dead-time losses at $f_{\text{SC}} = 150\,\text{kHz}$:
+\begin{equation}
+P_{\text{SC,cond}} = N_{\text{mod}} R_{\text{on,SC}} \left[ 2\!\left(\frac{I_{\text{mod}}}{M_{\text{SC}}}\right)^2 + 2\!\left(\frac{I_{\text{mod}}}{2}\right)^2 \right],
+\end{equation}
+where $M_{\text{SC}} = 4$ and $I_{\text{mod}} = I_{\text{mid}}/N_{\text{mod}}$.
+
+\subsection{TLVR Coupled-Inductor Physics (Gap 2 Formulation)}
+For an $N_{\text{grp}}$-phase TLVR loop with magnetizing inductance $L_m = k L_{\text{pri}}$, leakage $L_k = (1-k)L_{\text{pri}}$, and compensation inductance $L_c$, simultaneous phase slewing during a load transient yields an equivalent per-phase transient inductance~\cite{fard2023trans}:
+\begin{equation}
+L_{\text{eq,tr}} = \left(\frac{1}{L_m} + \frac{1}{L_k + L_c / N_{\text{grp}}}\right)^{-1}.
+\label{eq:leq_tr}
+\end{equation}
+At $L_{\text{pri}} = 120\,\text{nH}$, $k = 0.96$, $N_{\text{grp}} = 4$, and $L_c = 120\,\text{nH}$, (\ref{eq:leq_tr}) gives $L_{\text{eq,tr}} = 26.7\,\text{nH}$—a $4.5\times$ reduction relative to a discrete 120\,nH inductor. In steady state ($D < 1/N_{\text{grp}}$), the series secondary loop sees a voltage waveform at $N_{\text{grp}} f_{sw}$, inducing an idealized circulating current ripple:
+\begin{equation}
+\Delta I_{\text{sec,pp}} = \frac{V_{\text{mid}}(1 - N_{\text{grp}} D) D}{(L_c + 2 N_{\text{grp}} L_k) f_{sw}}, \quad I_{\text{sec,rms}} = \frac{\Delta I_{\text{sec,pp}}}{\sqrt{12}}.
+\label{eq:isec}
+\end{equation}
+Decreasing $L_c$ shrinks $L_{\text{eq,tr}}$ (and thus required $C_{\text{out}}$), but increases $I_{\text{sec,rms}}$, secondary-winding/$L_c$ copper losses, $L_c$ core loss, and primary turn-off ripple.
+
+\subsection{Board Area, Thermal Margin, and AI Load-Swing Efficiency}
+Total board area sums all semiconductor and passive package footprints multiplied by an assumed $1.65\times$ PCB routing/keepout overhead factor. Peak semiconductor junction temperature is estimated via $T_j = T_{\text{amb}} + P_{\text{dev}} R_{\theta JA,\text{eff}}$. Following Josh \emph{et al.}~\cite{josh2026how}, dynamic AI workload efficiency is evaluated as energy-weighted cycle-averaged efficiency over a 50\% duty-cycle swing between 15\% (120\,A) and 90\% (720\,A) load:
+\begin{equation}
+\eta_{\text{AI-swing}} = \frac{D_{\text{AI}} P_{\text{out,hi}} + (1-D_{\text{AI}}) P_{\text{out,lo}}}{D_{\text{AI}} P_{\text{in,hi}} + (1-D_{\text{AI}}) P_{\text{in,lo}}}.
+\end{equation}
+
+\section{Simulation Setup and Model Validation}
+Every device and passive parameter is stored in \texttt{params.yaml} with explicit datasheet citations or an \texttt{ASSUMED} flag. Switching and load-transient behavior is verified in \texttt{ngspice-47} using a 1/4-scale (4-phase, 200\,A rated) interleaved circuit slice with average current-mode control and proportional $C_{\text{out}}$/ESR under a $20\,\text{A}\to 160\,\text{A}\to 20\,\text{A}$ load step at 250\,A/$\mu$s (equivalent to a 560\,A, 1000\,A/$\mu$s step on the 16-phase 800\,A converter). For Architecture~D, SPICE mutual inductance cards (\texttt{Ktlvr1..4}, $k=0.96$) explicitly model the closed secondary loop and $L_c$.
+
+All models pass 22 automated \texttt{pytest} checks verifying energy conservation to $10^{-12}$, non-negative losses, zero-load quiescent limits, and TLVR limiting behavior ($L_c \to \infty \implies L_{\text{eq,tr}} \to L_m$, $I_{\text{sec,rms}} \to 0$). Table~\ref{tab:validation} compares model predictions against published 48\,V hardware benchmarks and reports discrepancies transparently.
+
+\begin{table}[!t]
+\centering
+\caption{Model Validation Against Published 48\,V Literature Benchmarks}
+\label{tab:validation}
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Published Benchmark} & \textbf{Published} & \textbf{Our Model} & \textbf{Discrepancy \& Cause} \\
+\midrule
+48V$\to$12V LLC IBC~\cite{ahmed2020lowloss} & 97.70\% FL & 97.55\% (A-S1) & $-0.15\%$; non-isolated GaN buck vs.\ LLC \\
+48V$\to$12V SSCB IBC~\cite{xu2024symmetric} & 98.11\% FL & 97.55\% (A-S1) & $-0.56\%$; SSCB halves switch voltage stress \\
+500A SBC~\cite{zhu2024switching} & 93.4\% / 86.1\% & 91.58\% / 88.78\% & Model omits PCB/socket PDN $I^2R$ ($\sim$1--2\%) \\
+450A MSC-PoL~\cite{wang2023mscpol} & 91.7\% / 85.8\% & 91.58\% / 88.78\% & Peak within 0.12\%; FL higher sans PDN loss \\
+AI Swing Drop~\cite{josh2026how} & $-1.66\%$ & $-1.69\%$ to $-1.96\%$ & Close match across Arch.~A, C, and D \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Results}
+
+\subsection{Efficiency, AI Load Swings, and Loss Breakdown}
+Table~\ref{tab:summary} summarizes all five primary metrics across Architectures~A--D, and Fig.~\ref{fig:eff} plots efficiency from 10\% to 100\% load (80--800\,A) alongside published 48\,V$\to$1\,V full-load hardware points~\cite{zhu2024switching,wang2023mscpol}. Architecture~C leads across the entire load range (91.27\% at 50\%, 88.78\% at 100\%), followed closely by Architecture~D (90.86\% at 50\%, 88.30\% at 100\%) and Architecture~A (89.51\% at 50\%, 86.88\% at 100\%). Direct 48\,V$\to$1\,V buck (Architecture~B) trails by 5--7 percentage points (84.52\% at 50\%, 81.66\% at 100\%). Under the 15\%$\leftrightarrow$90\% AI load swing, every topology suffers a cycle-averaged efficiency drop of $-1.69\%$ (Arch.~C) to $-2.58\%$ (Arch.~B).
+
+\begin{table}[!t]
+\centering
+\caption{System-Level Comparison at $48\,\text{V}\to 1.0\,\text{V}$, $800\,\text{A}$ Rated Load}
+\label{tab:summary}
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Metric} & \textbf{A: 2-Stage} & \textbf{B: Direct} & \textbf{C: SC-Buck} & \textbf{D: SC+TLVR} \\
+\midrule
+Eff.\ @ 50\% (400\,A) & 89.51\% & 84.52\% & \textbf{91.27\%} & 90.86\% \\
+Eff.\ @ 100\% (800\,A) & 86.88\% & 81.66\% & \textbf{88.78\%} & 88.30\% \\
+AI-Swing Eff.\ ($\Delta\eta$) & 87.46\% ($-1.96$) & 81.88\% ($-2.58$) & \textbf{89.48\%} ($-1.69$) & 88.88\% ($-1.89$) \\
+Total Loss @ 800\,A & 120.8\,W & 179.7\,W & \textbf{101.1\,W} & 106.0\,W \\
+Board Area (cm$^2$) & 57.1 & \textbf{55.1} & 67.8 & 65.2 \\
+Power Density (W/cm$^2$) & 14.0 & \textbf{14.5} & 11.8 & 12.3 \\
+Peak $T_j$ @ 800\,A ($^\circ$C) & \textbf{98.7} & 107.0 & 98.8 & 98.9 \\
+Output MLCCs (100\,$\mu$F) & 140 & 180 & 140 & \textbf{80} ($-43\%$) \\
+\texttt{ngspice} Droop (mV) & \textbf{28.0} & 32.6 & 28.1 & 28.7 \\
+\texttt{ngspice} Overshoot (mV) & 13.9 & 25.3 & \textbf{13.6} & 16.3 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig1_efficiency_vs_load.pdf}
+\caption{End-to-end efficiency vs.\ load current (80--800\,A) at $48\,\text{V}\to 1.0\,\text{V}$, overlaid with published full-load 48\,V$\to$1\,V hardware points~\cite{zhu2024switching,wang2023mscpol}.}
+\label{fig:eff}
+\end{figure}
+
+Fig.~\ref{fig:loss} breaks down total power dissipation at 400\,A and 800\,A. In Architecture~B, 48\,V hard-switching (56.2\,W), conduction through 100\,V-rated switches (93.2\,W), and GaN reverse-conduction dead-time loss (12.7\,W) produce 179.7\,W of total heat. Replacing the magnetic 48\,V$\to$12\,V IBC (Arch.~A, 120.8\,W) with a 4:1 soft-charging Dickson front-end (Arch.~C, 101.1\,W) saves 19.8\,W—cutting inductor copper/core losses from 24.8\,W to 16.0\,W and switching losses from 32.2\,W to 27.3\,W. Moving from Arch.~C to Arch.~D adds 4.97\,W at 800\,A, of which 4.26\,W comes from the TLVR inductor's higher primary DCR (0.37\,m$\Omega$ vs.\ 0.29\,m$\Omega$) and 0.56\,W from additional core loss, while secondary-loop circulating loss itself is only 0.33\,W at $L_c = 120\,\text{nH}$.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig2_loss_breakdown.pdf}
+\caption{Seven-component power loss breakdown at 50\% (400\,A) and 100\% (800\,A) load across Architectures~A--D.}
+\label{fig:loss}
+\end{figure}
+
+\subsection{Gap 2 Analysis: Hybrid SC+TLVR $L_c$ Efficiency--Area Pareto Frontier}
+Fig.~\ref{fig:gap2} maps the central Gap~2 trade-off for Architecture~D across $L_c \in [40, 300]\,\text{nH}$ and $f_{sw} \in \{300, 500, 750\}\,\text{kHz}$ when $C_{\text{out}}$ is auto-sized to meet the $\Delta V \le 50\,\text{mV}$ droop ceiling. At $f_{sw} = 500\,\text{kHz}$, reducing $L_c$ from 300\,nH to 40\,nH drops $L_{\text{eq,tr}}$ from 47.1\,nH to 13.1\,nH and raises analytical $I_{\text{sec,rms}}$ from 1.14\,A to 4.91\,A. However, because secondary circulating loss stays modest (0.33--0.40\,W) relative to 800\,W output power, full-load efficiency exhibits a clear knee around $L_c \approx 80\text{--}120\,\text{nH}$ (88.28--88.30\%), where output MLCC count drops by 60\% relative to Architecture~C (54--56 vs.\ 140 MLCCs, saving 456--473\,mm$^2$ of board area). Below 80\,nH, circulating current climbs sharply with minimal additional capacitor savings because interleaved PWM latency and MLCC ESR begin to bound minimum droop.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig3_gap2_tlvr_pareto.pdf}
+\caption{Gap~2 Pareto analysis for Architecture~D (Hybrid SC+TLVR): (a) full-load efficiency vs.\ $L_c$ and $f_{sw}$, and (b) output MLCC count reduction relative to discrete Architecture~C for $\Delta V \le 50\,\text{mV}$.}
+\label{fig:gap2}
+\end{figure}
+
+\subsection{\texttt{ngspice} Load-Transient Verification}
+Fig.~\ref{fig:spice} shows the \texttt{ngspice} closed-loop $V_{\text{out}}(t)$ waveforms under the 0$\to$70\%$\to$0\% (560\,A eq., 1000\,A/$\mu$s) transient and the TLVR secondary-loop current $I_{L_c}(t)$ for $L_c \in \{40, 120, 200\}\,\text{nH}$. Architecture~D with only 80 MLCCs (5.2\,mF total) achieves 28.7\,mV droop and 16.3\,mV overshoot—closely matching Architecture~A (28.0\,mV / 13.9\,mV) and Architecture~C (28.1\,mV / 13.6\,mV) which require 140 MLCCs (9.1\,mF). In the bottom panel, the coupled secondary loop injects an immediate transient boost current peaking at 31.2\,A ($L_c = 40\,\text{nH}$), 27.1\,A ($120\,\text{nH}$), and 24.0\,A ($200\,\text{nH}$) per 4-phase group, confirming the coupled-inductor slew-rate acceleration mechanism. Notably, \texttt{ngspice} steady-state AC circulating current ($I_{\text{sec,ac,rms}} = 0.67\,\text{A}$ at $L_c = 120\,\text{nH}$) is lower than the idealized analytical upper bound (2.43\,A) due to finite switch/DCR impedance and mutual coupling attenuation.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig4_spice_transients.pdf}
+\caption{\texttt{ngspice} 0$\to$70\%$\to$0\% load-step waveforms (top) and TLVR secondary-loop current $I_{L_c}(t)$ across $L_c = 40, 120, 200\,\text{nH}$ (bottom).}
+\label{fig:spice}
+\end{figure}
+
+\subsection{Sensitivity, Thermal Margin, and Board Area}
+Fig.~\ref{fig:sens} shows rated-load sensitivity to switching frequency ($f_{sw}$), phase count ($N$), and OCP ORv3 bus voltage ($V_{\text{in}}$). Increasing $f_{sw}$ from 250\,kHz to 800\,kHz degrades Architecture~B severely (82.9\% down to 72.9\%) due to 48\,V switching loss, whereas Architectures~C and D retain $>$86.7\% even at 800\,kHz. Scaling from 8 to 24 phases boosts efficiency by $\sim$3.5\% across all topologies by cutting $I^2R$ conduction loss, with diminishing returns above 16--20 phases. Across the OCP ORv3 42--54\,V window, Architecture~A is nearly flat because Stage~1 regulates the 12\,V bus, while Architectures~C and D vary modestly ($\sim$0.3\%) as $V_{\text{mid}} = V_{\text{in}}/4$ tracks the rack bus; input ripple from 0.1 to 3.0\,V$_{\text{pp}}$ shifts full-load efficiency by $<0.18\%$ across all architectures.
+
+Fig.~\ref{fig:therm} compares peak junction temperature and total board area. All architectures stay below $125\,^\circ\text{C}$ at $T_{\text{amb}} = 45\,^\circ\text{C}$, with Architectures~A, C, and D clustered near 98.7--98.9\,$^\circ$C and Architecture~B hottest at 107.0\,$^\circ$C. An instructive packaging result emerges in Fig.~\ref{fig:therm}(b): because Architecture~C uses 32 discrete $5\times 6$\,mm front-end FETs and 96 flying MLCCs, its raw COTS footprint (67.8\,cm$^2$) exceeds Architecture~A (57.1\,cm$^2$), whereas TLVR output-capacitor savings shrink Architecture~D to 65.2\,cm$^2$ (and 63.2\,cm$^2$ at the 50\,mV droop ceiling). Integrating dual-FET half-bridge packages or 3-D vertical stacking~\cite{wang2023mscpol,elasser2024minilego} is therefore essential for hybrid SC designs to surpass two-stage areal density.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.95\textwidth]{fig5_sensitivities.pdf}
+\caption{Full-load (800\,A, 1.0\,V) efficiency sensitivity to (a) PoL switching frequency $f_{sw}$, (b) number of output phases $N$, and (c) OCP ORv3 input bus voltage $V_{\text{in}}$.}
+\label{fig:sens}
+\end{figure*}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig6_thermal_density.pdf}
+\caption{(a) Peak semiconductor junction temperature $T_j$ at 800\,A ($T_{\text{amb}} = 45\,^\circ\text{C}$) and (b) estimated board area and areal power density.}
+\label{fig:therm}
+\end{figure}
+
+\section{Discussion}
+Three design guidelines emerge for 500--1000\,A AI accelerator boards:
+\begin{enumerate}
+    \item \textbf{Hybrid SC+TLVR hits the practical sweet spot at $L_c \approx 80\text{--}120\,\text{nH}$:} In this knee region, TLVR cuts output MLCC count by 43--60\% while keeping circulating losses below 0.4\,W. The dominant efficiency penalty of TLVR vs.\ discrete buck ($-0.49\%$) stems not from secondary circulating current, but from the higher primary DCR of dual-winding TLVR magnetics (0.37\,m$\Omega$ vs.\ 0.29\,m$\Omega$). Future TLVR inductor optimization should therefore prioritize primary copper cross-section over minimizing $L_c$ below 80\,nH.
+    \item \textbf{Static average-load ratings mask AI workload losses:} A 1.7--2.6\% cycle-averaged efficiency penalty under realistic compute/communication swings~\cite{josh2026how} means phase-shedding and light-load efficiency (10--25\% load) directly impact AI cluster total cost of ownership.
+    \item \textbf{Front-end packaging determines hybrid SC area competitiveness:} With discrete COTS FETs, the 4:1 Dickson front-end consumes more board area than a 2-phase GaN buck IBC; adopting integrated half-bridge GaN modules or backside vertical power delivery~\cite{zhu20241500a48vto1v} is necessary to unlock both the efficiency and density advantages of hybrid SC+TLVR.
+\end{enumerate}
+
+\section{Hardware Validation Plan (Placeholder)}
+\textit{[Placeholder for future experimental validation by the author.]} To anchor the Gap~2 simulation findings on hardware without building a full 800\,A board, a scaled 4-phase (12\,V$\to$1.0\,V, 200\,A) benchtop testbed comparing discrete 120\,nH inductors (\texttt{SLR1075-121KE}) against 120\,nH TLVR coupled inductors (\texttt{TL1212V2-R120-R}) with a socketed, tunable external $L_c \in \{47, 82, 120, 220\}\,\text{nH}$ is recommended. Planned measurements include:
+\begin{itemize}
+    \item Four-wire Kelvin efficiency curves (10--100\% load) to separate primary DCR loss from secondary $L_c$ circulating loss.
+    \item High-$di/dt$ electronic load-step captures ($V_{\text{out}}$ droop/overshoot and Rogowski-coil $I_{L_c}(t)$ waveforms) to verify Fig.~\ref{fig:spice}.
+    \item Infrared thermography of the smart power stages and TLVR cores at rated load to calibrate $R_{\theta JA,\text{eff}}$.
+\end{itemize}
+
+\section{Limitations}
+All quantitative results in this paper are \textbf{simulation-based} and have not yet been validated on physical hardware. Several parameters in \texttt{params.yaml} are explicitly flagged as \texttt{ASSUMED} where public datasheets omit values: Steinmetz core-loss coefficients ($\alpha = 1.6$, $\beta = 2.5$), internal HS/LS $R_{\text{DS(on)}}$ split and $Q_g$/$C_{\text{oss}}$ of the integrated \texttt{CSD95490Q5MC} smart power stage, switching overlap times ($t_r, t_f$), MLCC DC-bias derating and 500\,kHz ESR, effective board-mounted thermal resistance ($R_{\theta JA,\text{eff}}$), and the $1.65\times$ PCB area overhead multiplier. Furthermore, board-level 1\,V/800\,A PCB plane and socket power-delivery-network (PDN) copper resistance is omitted, which accounts for our model predicting $\sim$2--3\% higher full-load efficiency than measured 450--500\,A prototypes~\cite{zhu2024switching,wang2023mscpol}. Finally, \texttt{ngspice} uses behavioral switches and a 1/4-scale 4-phase slice rather than full transistor-level SPICE models with parasitic PCB loop inductances. All device parameters derive strictly from public datasheets; no confidential vendor data is used, and no vendor endorsement or affiliation is claimed.
+
+\section{Conclusion}
+We presented a reproducible, open-tool comparison of four 48\,V$\to$1.0\,V, 800\,A power delivery architectures for AI server accelerators. Hybrid 4:1 soft-charging Dickson SC conversion (Arch.~C) delivers the highest steady-state (88.78\%) and AI-swing (89.48\%) efficiency, outperforming two-stage IBC+buck by 1.91\% and direct 48\,V buck by 7.12\%. Coupling the 4:1 SC front-end with a 16-phase TLVR output stage (Arch.~D) cuts output MLCC count by 43--60\% while preserving \texttt{ngspice}-verified 28.7\,mV load-step droop, incurring only a 0.49\% full-load efficiency penalty with an optimal compensation-inductance knee at $L_c \approx 80\text{--}120\,\text{nH}$. Complete Python models, \texttt{ngspice} netlists, unit tests, and plotting scripts are provided for one-command reproduction via \texttt{make all}.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
